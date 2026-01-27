@@ -23,7 +23,7 @@ redis.ping();
 /* Middleware */
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: "http://13.233.149.236",
     credentials: true
   })
 );
