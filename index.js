@@ -42,7 +42,7 @@ app.use("/api/dashboard", dashboardRoutes);
 app.get("/api/health", async (req, res) => {
   const redisStatus = await redis.ping();
   res.json({
-    status: "OK",
+    status: "Jenkins1",
     redis: redisStatus
   });
 });
