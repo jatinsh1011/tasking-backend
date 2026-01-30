@@ -23,7 +23,7 @@ redis.ping();
 /* Middleware */
 app.use(
   cors({
-    origin: "http://13.233.149.236",
+    origin: "http://13.201.38.202",
     credentials: true
   })
 );
