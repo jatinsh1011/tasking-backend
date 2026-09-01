@@ -13,6 +13,10 @@ import analyticsRoutes from "./src/routes/analyticsRoutes.js";
 import dashboardRoutes from "./src/routes/dashboardRoutes.js";
 
 const app = express();
+const allowedOrigins = (process.env.FRONTEND_ORIGIN || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 /* DB */
 connectDB();
@@ -23,8 +27,14 @@ redis.ping();
 /* Middleware */
 app.use(
   cors({
-    // Reflect any origin. `*` cannot be combined with credentialed cookies.
-    origin: true,
+    origin(origin, callback) {
+      // Requests through the production reverse proxy have no cross-origin
+      // browser request. Keep local tools working when no origin is sent.
+      if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Origin is not allowed by CORS"));
+    },
     credentials: true,
   }),
 );
