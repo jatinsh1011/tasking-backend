@@ -16,6 +16,12 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ["USER", "MANAGER", "ADMIN"],
       default: "USER"
+    },
+    workspace: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true
     }
   },
   { timestamps: true }

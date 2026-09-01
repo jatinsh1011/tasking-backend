@@ -26,6 +26,13 @@ const taskSchema = new mongoose.Schema(
       ref: "User"
     },
 
+    workspace: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true
+    },
+
     // 🔥 planning
     estimatedHours: {
       type: Number,
@@ -47,5 +54,7 @@ const taskSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+taskSchema.index({ workspace: 1, createdAt: -1 });
 
 export default mongoose.model("Task", taskSchema);

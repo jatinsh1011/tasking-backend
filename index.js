@@ -23,9 +23,10 @@ redis.ping();
 /* Middleware */
 app.use(
   cors({
-    origin: "http://13.201.38.202",
-    credentials: true
-  })
+    // Reflect any origin. `*` cannot be combined with credentialed cookies.
+    origin: true,
+    credentials: true,
+  }),
 );
 app.use(express.json());
 app.use(cookieParser());
@@ -38,12 +39,11 @@ app.use("/api/worklogs", workLogRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 
-
 app.get("/api/health", async (req, res) => {
   const redisStatus = await redis.ping();
   res.json({
     status: "Jenkins5",
-    redis: redisStatus
+    redis: redisStatus,
   });
 });
 

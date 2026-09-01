@@ -18,6 +18,13 @@ const workLogSchema = new mongoose.Schema(
       index: true
     },
 
+    workspace: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true
+    },
+
     // how many hours logged
     hours: {
       type: Number,
@@ -39,5 +46,6 @@ const workLogSchema = new mongoose.Schema(
 /* 🔥 Compound index for fast queries */
 workLogSchema.index({ task: 1, createdAt: -1 });
 workLogSchema.index({ user: 1, createdAt: -1 });
+workLogSchema.index({ workspace: 1, createdAt: -1 });
 
 export default mongoose.model("WorkLog", workLogSchema);

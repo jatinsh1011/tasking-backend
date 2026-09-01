@@ -12,11 +12,8 @@ export const createUser = async (req, res) => {
       return res.status(400).json({ message: "All fields required" });
     }
 
-    if (role === "ADMIN") {
-      const existingAdmin = await User.findOne({ role: "ADMIN" });
-      if (existingAdmin) {
-        return res.status(400).json({ message: "Only one admin allowed" });
-      }
+    if (!["USER", "MANAGER"].includes(role)) {
+      return res.status(400).json({ message: "Admins are created through registration only" });
     }
 
     const existingUser = await User.findOne({ username });
@@ -29,14 +26,15 @@ export const createUser = async (req, res) => {
     const user = await User.create({
       username,
       password: hashedPassword,
-      role
+      role,
+      workspace: req.user.workspace
     });
 
     // 🔥 Invalidate users cache
     if (redis) {
-      await redis.del("users:all");
+      await redis.del(`users:${req.user.workspace}`);
     }
-    await clearAnalyticsCache();
+    await clearAnalyticsCache(req.user.workspace);
 
 
     res.status(201).json({
@@ -55,7 +53,7 @@ export const createUser = async (req, res) => {
 
 /* ---------------- GET ALL USERS ---------------- */
 export const getAllUsers = async (req, res) => {
-  const cacheKey = "users:all";
+  const cacheKey = `users:${req.user.workspace}`;
 
   try {
     // 1️⃣ Try cache first
@@ -69,7 +67,7 @@ export const getAllUsers = async (req, res) => {
     }
 
     // 2️⃣ Fallback to DB
-    const users = await User.find().select("-password");
+    const users = await User.find({ workspace: req.user.workspace }).select("-password");
 
     // 3️⃣ Save to cache (60s TTL)
     if (redis) {
@@ -89,16 +87,13 @@ export const updateUser = async (req, res) => {
     const { id } = req.params;
     const { username, password, role } = req.body;
 
-    const user = await User.findById(id);
+    const user = await User.findOne({ _id: id, workspace: req.user.workspace });
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
 
-    if (role === "ADMIN" && user.role !== "ADMIN") {
-      const existingAdmin = await User.findOne({ role: "ADMIN" });
-      if (existingAdmin) {
-        return res.status(400).json({ message: "Only one admin allowed" });
-      }
+    if (role && !["USER", "MANAGER"].includes(role)) {
+      return res.status(400).json({ message: "Admin role cannot be assigned here" });
     }
 
     if (username) user.username = username;
@@ -112,10 +107,10 @@ export const updateUser = async (req, res) => {
 
     // 🔥 Invalidate cache
     if (redis) {
-      await redis.del("users:all");
+      await redis.del(`users:${req.user.workspace}`);
       await redis.del(`user:${id}`);
     }
-    await clearAnalyticsCache();
+    await clearAnalyticsCache(req.user.workspace);
 
 
     res.json({ message: "User updated" });
@@ -130,7 +125,7 @@ export const deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const user = await User.findById(id);
+    const user = await User.findOne({ _id: id, workspace: req.user.workspace });
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
@@ -143,10 +138,10 @@ export const deleteUser = async (req, res) => {
 
     // 🔥 Invalidate cache
     if (redis) {
-      await redis.del("users:all");
+      await redis.del(`users:${req.user.workspace}`);
       await redis.del(`user:${id}`);
     }
-    await clearAnalyticsCache();
+    await clearAnalyticsCache(req.user.workspace);
 
 
     res.json({ message: "User deleted" });

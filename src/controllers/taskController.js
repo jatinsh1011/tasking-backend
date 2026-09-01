@@ -1,5 +1,6 @@
 import Task from "../models/Task.js";
 import WorkLog from "../models/WorkLog.js";
+import User from "../models/User.js";
 import redis from "../config/redis.js";
 import { clearAnalyticsCache } from "../utils/cacheInvalidation.js";
 
@@ -14,20 +15,29 @@ export const createTask = async (req, res) => {
       });
     }
 
+    const assignedUser = await User.findOne({
+      _id: assignee,
+      workspace: req.user.workspace
+    });
+    if (!assignedUser) {
+      return res.status(400).json({ message: "Assignee is not in your workspace" });
+    }
+
     const task = await Task.create({
       title,
       description,
       priority,
       assignee,
       estimatedHours,
-      createdBy: req.user.id
+      createdBy: req.user.id,
+      workspace: req.user.workspace
     });
 
     if (redis) {
-      await redis.del("tasks:all");
-      await redis.del(`tasks:user:${assignee}`);
+      await redis.del(`tasks:${req.user.workspace}`);
+      await redis.del(`tasks:user:${req.user.workspace}:${assignee}`);
     }
-    await clearAnalyticsCache();
+    await clearAnalyticsCache(req.user.workspace);
 
 
     res.status(201).json(task);
@@ -39,7 +49,7 @@ export const createTask = async (req, res) => {
 
 /* ---------------- GET ALL TASKS (ADMIN / MANAGER) ---------------- */
 export const getAllTasks = async (req, res) => {
-  const cacheKey = "tasks:all";
+  const cacheKey = `tasks:${req.user.workspace}`;
 
   try {
     if (redis) {
@@ -47,7 +57,7 @@ export const getAllTasks = async (req, res) => {
       if (cached) return res.json(JSON.parse(cached));
     }
 
-    const tasks = await Task.find()
+    const tasks = await Task.find({ workspace: req.user.workspace })
       .populate("assignee", "username role")
       .populate("createdBy", "username")
       .sort({ createdAt: -1 });
@@ -65,7 +75,7 @@ export const getAllTasks = async (req, res) => {
 
 /* ---------------- GET MY TASKS (USER) ---------------- */
 export const getMyTasks = async (req, res) => {
-  const cacheKey = `tasks:user:${req.user.id}`;
+  const cacheKey = `tasks:user:${req.user.workspace}:${req.user.id}`;
 
   try {
     if (redis) {
@@ -73,7 +83,10 @@ export const getMyTasks = async (req, res) => {
       if (cached) return res.json(JSON.parse(cached));
     }
 
-    const tasks = await Task.find({ assignee: req.user.id })
+    const tasks = await Task.find({
+      assignee: req.user.id,
+      workspace: req.user.workspace
+    })
       .populate("createdBy", "username")
       .sort({ createdAt: -1 });
 
@@ -91,19 +104,41 @@ export const getMyTasks = async (req, res) => {
 /* ---------------- UPDATE TASK (MANAGER / ADMIN) ---------------- */
 export const updateTask = async (req, res) => {
   try {
-    const task = await Task.findByIdAndUpdate(req.params.id, req.body, {
-      new: true
-    });
+    const allowedFields = ["title", "description", "priority", "status", "assignee", "estimatedHours"];
+    const updates = Object.fromEntries(
+      Object.entries(req.body).filter(([key]) => allowedFields.includes(key))
+    );
 
-    if (!task) {
+    const existingTask = await Task.findOne({
+      _id: req.params.id,
+      workspace: req.user.workspace
+    });
+    if (!existingTask) {
       return res.status(404).json({ message: "Task not found" });
     }
 
-    if (redis) {
-      await redis.del("tasks:all");
-      await redis.del(`tasks:user:${task.assignee}`);
+    if (updates.assignee) {
+      const assignedUser = await User.findOne({
+        _id: updates.assignee,
+        workspace: req.user.workspace
+      });
+      if (!assignedUser) {
+        return res.status(400).json({ message: "Assignee is not in your workspace" });
+      }
     }
-    await clearAnalyticsCache();
+
+    const task = await Task.findOneAndUpdate(
+      { _id: req.params.id, workspace: req.user.workspace },
+      updates,
+      { new: true, runValidators: true }
+    );
+
+    if (redis) {
+      await redis.del(`tasks:${req.user.workspace}`);
+      await redis.del(`tasks:user:${req.user.workspace}:${existingTask.assignee}`);
+      await redis.del(`tasks:user:${req.user.workspace}:${task.assignee}`);
+    }
+    await clearAnalyticsCache(req.user.workspace);
 
 
     res.json(task);
@@ -116,17 +151,18 @@ export const updateTask = async (req, res) => {
 /* ---------------- DELETE TASK (MANAGER / ADMIN) ---------------- */
 export const deleteTask = async (req, res) => {
   try {
-    const task = await Task.findById(req.params.id);
+    const task = await Task.findOne({ _id: req.params.id, workspace: req.user.workspace });
     if (!task) return res.status(404).json({ message: "Task not found" });
 
-    await WorkLog.deleteMany({ task: task._id }); // 🔥 delete logs too
+    await WorkLog.deleteMany({ task: task._id, workspace: req.user.workspace });
     await task.deleteOne();
 
     if (redis) {
-      await redis.del("tasks:all");
-      await redis.del(`tasks:user:${task.assignee}`);
+      await redis.del(`tasks:${req.user.workspace}`);
+      await redis.del(`tasks:user:${req.user.workspace}:${task.assignee}`);
+      await redis.del(`worklogs:task:${req.user.workspace}:${task._id}`);
     }
-    await clearAnalyticsCache();
+    await clearAnalyticsCache(req.user.workspace);
 
 
     res.json({ message: "Task deleted" });
@@ -145,7 +181,7 @@ export const logWork = async (req, res) => {
       return res.status(400).json({ message: "Invalid hours" });
     }
 
-    const task = await Task.findById(req.params.id);
+    const task = await Task.findOne({ _id: req.params.id, workspace: req.user.workspace });
     if (!task) return res.status(404).json({ message: "Task not found" });
 
     if (task.assignee.toString() !== req.user.id) {
@@ -156,13 +192,14 @@ export const logWork = async (req, res) => {
     await WorkLog.create({
       task: task._id,
       user: req.user.id,
+      workspace: req.user.workspace,
       hours,
       comment
     });
 
     // 🔥 recalc logged hours
     const total = await WorkLog.aggregate([
-      { $match: { task: task._id } },
+      { $match: { task: task._id, workspace: req.user.workspace } },
       { $group: { _id: null, sum: { $sum: "$hours" } } }
     ]);
 
@@ -176,12 +213,12 @@ export const logWork = async (req, res) => {
     await task.save();
 
     if (redis) {
-      await redis.del(`tasks:user:${req.user.id}`);
-      await redis.del("tasks:all");
-      await redis.del(`worklogs:user:${req.user.id}`);
-      await redis.del(`worklogs:task:${task._id}`);
+      await redis.del(`tasks:user:${req.user.workspace}:${req.user.id}`);
+      await redis.del(`tasks:${req.user.workspace}`);
+      await redis.del(`worklogs:user:${req.user.workspace}:${req.user.id}`);
+      await redis.del(`worklogs:task:${req.user.workspace}:${task._id}`);
     }
-    await clearAnalyticsCache();
+    await clearAnalyticsCache(req.user.workspace);
 
     res.json(task);
   } catch (err) {

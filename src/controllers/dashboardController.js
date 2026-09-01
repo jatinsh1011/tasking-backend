@@ -6,7 +6,8 @@ export const getMyTaskStatusChart = async (req, res) => {
     const result = await Task.aggregate([
       {
         $match: {
-          assignee: userId
+          assignee: userId,
+          workspace: req.user.workspace
         }
       },
       {

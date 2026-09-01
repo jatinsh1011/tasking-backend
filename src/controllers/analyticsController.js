@@ -14,7 +14,7 @@ import redis from "../config/redis.js";
   - TODO / IN_PROGRESS / DONE count
 */
 export const getTaskStatusAnalytics = async (req, res) => {
-  const cacheKey = "analytics:task-status";
+  const cacheKey = `analytics:task-status:${req.user.workspace}`;
 
   try {
     if (redis) {
@@ -23,6 +23,7 @@ export const getTaskStatusAnalytics = async (req, res) => {
     }
 
     const data = await Task.aggregate([
+      { $match: { workspace: req.user.workspace } },
       {
         $group: {
           _id: "$status",
@@ -61,7 +62,9 @@ export const getTaskStatusAnalytics = async (req, res) => {
   - Total logged hours
 */
 export const getUserWorkloadAnalytics = async (req, res) => {
-  const cacheKey = "analytics:user-workload";
+  // Version the key to avoid returning cached data produced before workspace
+  // isolation was added to this aggregation.
+  const cacheKey = `analytics:user-workload:v2:${req.user.workspace}`;
 
   try {
     if (redis) {
@@ -70,6 +73,7 @@ export const getUserWorkloadAnalytics = async (req, res) => {
     }
 
     const data = await Task.aggregate([
+      { $match: { workspace: req.user.workspace } },
       {
         $group: {
           _id: "$assignee",
@@ -118,7 +122,7 @@ export const getUserWorkloadAnalytics = async (req, res) => {
   - Trend line for charts
 */
 export const getProductivityAnalytics = async (req, res) => {
-  const cacheKey = "analytics:productivity";
+  const cacheKey = `analytics:productivity:${req.user.workspace}`;
 
   try {
     if (redis) {
@@ -127,6 +131,7 @@ export const getProductivityAnalytics = async (req, res) => {
     }
 
     const data = await WorkLog.aggregate([
+      { $match: { workspace: req.user.workspace } },
       {
         $group: {
           _id: {
@@ -160,7 +165,7 @@ export const getProductivityAnalytics = async (req, res) => {
   - Total hours logged
 */
 export const getSummaryAnalytics = async (req, res) => {
-  const cacheKey = "analytics:summary";
+  const cacheKey = `analytics:summary:${req.user.workspace}`;
 
   try {
     if (redis) {
@@ -169,9 +174,10 @@ export const getSummaryAnalytics = async (req, res) => {
     }
 
     const [users, tasks, worklogs] = await Promise.all([
-      User.countDocuments(),
-      Task.countDocuments(),
+      User.countDocuments({ workspace: req.user.workspace }),
+      Task.countDocuments({ workspace: req.user.workspace }),
       WorkLog.aggregate([
+        { $match: { workspace: req.user.workspace } },
         { $group: { _id: null, hours: { $sum: "$hours" } } }
       ])
     ]);

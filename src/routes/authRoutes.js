@@ -1,15 +1,14 @@
 import express from "express";
-import { login, logout } from "../controllers/authController.js";
-import User from "../models/User.js";
+import { login, logout, registerAdmin } from "../controllers/authController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 router.post("/login", login);
+router.post("/register-admin", registerAdmin);
 router.post("/logout", logout);
 router.get("/me", authMiddleware, async (req, res) => {
-    const user = await User.findById(req.userId).select("-password");
-    res.json(user);
+    res.json(req.user);
   });
 
 export default router;
